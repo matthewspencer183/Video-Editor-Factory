@@ -1,0 +1,28 @@
+{
+ "id": "before-after",
+ "name": "Trước/Sau 20-30s",
+ "kind": "before-after",
+ "origin": "Công thức cấu trúc do tác giả viết (không trích nguồn ngoài)",
+ "beats": [
+  {
+   "t": "0-3s",
+   "name": "Hook",
+   "note": "Cảnh 'sau' làm mồi."
+  },
+  {
+   "t": "3-12s",
+   "name": "Trước",
+   "note": "Tình trạng ban đầu."
+  },
+  {
+   "t": "12-24s",
+   "name": "Quá trình",
+   "note": "Các bước làm, tua nhanh."
+  },
+  {
+   "t": "24-30s",
+   "name": "Sau + CTA",
+   "note": "Kết quả + lời mời."
+  }
+ ]
+}

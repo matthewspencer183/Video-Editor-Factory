@@ -1,0 +1,28 @@
+{
+ "id": "tiktok-hook-value-cta",
+ "name": "TikTok 30-45s: Hook - Giá trị - CTA",
+ "kind": "tiktok",
+ "origin": "Công thức cấu trúc do tác giả viết (không trích nguồn ngoài)",
+ "beats": [
+  {
+   "t": "0-3s",
+   "name": "Hook",
+   "note": "Câu gây tò mò hoặc nêu thẳng kết quả. Không chào hỏi."
+  },
+  {
+   "t": "3-10s",
+   "name": "Vấn đề",
+   "note": "Nêu nỗi đau của người xem bằng 1 câu cụ thể."
+  },
+  {
+   "t": "10-30s",
+   "name": "Giá trị",
+   "note": "2-3 ý ngắn, mỗi ý một cảnh, có chữ nhấn."
+  },
+  {
+   "t": "30-40s",
+   "name": "CTA",
+   "note": "Một lời kêu gọi duy nhất: lưu, theo dõi hoặc nhắn tin."
+  }
+ ]
+}

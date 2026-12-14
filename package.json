@@ -1,0 +1,37 @@
+{
+  "name": "video-editor-factory",
+  "version": "1.0.0",
+  "description": "Video Editor Factory - Remotion templates and scripts",
+  "scripts": {
+    "studio": "remotion studio src/index.ts --port=3123 --no-open",
+    "render": "remotion render src/index.ts CinematicDemo output/demo.mp4",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
+    "@remotion/cli": "^4.0.541",
+    "@remotion/google-fonts": "^4.0.541",
+    "@remotion/light-leaks": "4.0.541",
+    "@remotion/motion-blur": "4.0.541",
+    "@remotion/noise": "4.0.541",
+    "@remotion/paths": "4.0.541",
+    "@remotion/shapes": "4.0.541",
+    "@remotion/three": "4.0.541",
+    "@remotion/transitions": "4.0.541",
+    "@types/react": "^19.3.0",
+    "hyperframes": "^0.9.22",
+    "postprocessing": "^6.39.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.541",
+    "three": "^0.187.0",
+    "typescript": "^7.0.2"
+  },
+  "private": true,
+  "devDependencies": {
+    "@types/three": "^0.187.0"
+  }
+}

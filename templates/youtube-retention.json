@@ -1,0 +1,33 @@
+{
+ "id": "youtube-retention",
+ "name": "YouTube 8-10 phút: giữ chân người xem",
+ "kind": "youtube",
+ "origin": "Công thức cấu trúc do tác giả viết (không trích nguồn ngoài)",
+ "beats": [
+  {
+   "t": "0:00-0:30",
+   "name": "Hook + lời hứa",
+   "note": "Nói kết quả sẽ có ở cuối video."
+  },
+  {
+   "t": "0:30-2:00",
+   "name": "Bối cảnh",
+   "note": "Vì sao chủ đề quan trọng, ví dụ thực."
+  },
+  {
+   "t": "2:00-8:00",
+   "name": "Nội dung chính",
+   "note": "3-5 phần, mỗi phần có mini-hook mở phần kế."
+  },
+  {
+   "t": "8:00-9:00",
+   "name": "Tổng kết",
+   "note": "Nhắc lại 3 ý chính."
+  },
+  {
+   "t": "9:00-9:30",
+   "name": "CTA",
+   "note": "Gợi ý video tiếp theo."
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+{
+ "id": "talking-head-tips",
+ "name": "Talking head: 3 mẹo trong 30s",
+ "kind": "talking-head",
+ "origin": "Công thức cấu trúc do tác giả viết (không trích nguồn ngoài)",
+ "beats": [
+  {
+   "t": "0-3s",
+   "name": "Hook",
+   "note": "Nói số: '3 mẹo để...'."
+  },
+  {
+   "t": "3-27s",
+   "name": "3 mẹo",
+   "note": "Mỗi mẹo ~8s, chữ nổi và b-roll minh hoạ."
+  },
+  {
+   "t": "27-30s",
+   "name": "CTA",
+   "note": "Lưu video này."
+  }
+ ]
+}

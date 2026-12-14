@@ -1,0 +1,28 @@
+{
+ "id": "explainer-60-90",
+ "name": "Video giải thích 60-90s (nguyên lý/quy trình)",
+ "kind": "explainer",
+ "origin": "Công thức cấu trúc do tác giả viết (không trích nguồn ngoài)",
+ "beats": [
+  {
+   "t": "0-5s",
+   "name": "Câu hỏi",
+   "note": "Đặt câu hỏi người xem đang thắc mắc."
+  },
+  {
+   "t": "5-25s",
+   "name": "Bức tranh lớn",
+   "note": "Một hình tổng quát."
+  },
+  {
+   "t": "25-70s",
+   "name": "Từng bước",
+   "note": "Mỗi bước một cảnh, một ý, có animation."
+  },
+  {
+   "t": "70-90s",
+   "name": "Chốt",
+   "note": "Một câu nhớ được + CTA."
+  }
+ ]
+}

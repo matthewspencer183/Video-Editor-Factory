@@ -1,0 +1,393 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script>
+// Implant explainer — "build it step by step": problem -> new part -> name -> "but..." -> next problem.
+// Pure function of time. Layers come from parts/*.png (AI-drawn, chroma-keyed); motion is code.
+const W = 1080, H = 1920, K = 0.86;
+const cv = document.getElementById('c'); cv.width = W; cv.height = H;
+const ctx = cv.getContext('2d');
+const FONT = '"Arial Rounded MT Bold","Helvetica Neue",Arial,sans-serif';
+
+const LINES = null; let L = [], DUR = 60, S = [], D = [];
+const IMG = {};
+const names = ['base_gap', 'base_resorbed2', 'base_filled', 'implant', 'abutment', 'crown', 'bacteria', 'plate_open', 'plate_abut', 'plate_crown', 'layer_abut', 'layer_crown'];
+window.READY = false; window.DUR = DUR;
+
+Promise.all([
+  fetch('lines.json').then(r => r.json()),
+  fetch('voice/dur.json').then(r => r.json()),
+  ...names.map(n => new Promise(res => { const i = new Image(); i.onload = () => { IMG[n] = i; res(); }; i.src = 'parts/' + n + '.png'; })),
+  document.fonts.ready,
+]).then(([lines, dur]) => {
+  L = lines; let t = 0.5;
+  for (const l of L) { S.push(t); D.push(dur[l.id]); t += dur[l.id] + 0.35; }
+  DUR = t + 1.6; window.DUR = DUR; buildEV(); window.READY = true;
+});
+
+// ---------- helpers
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, t0, d) => clamp((t - t0) / d);
+const eOut = p => 1 - Math.pow(1 - p, 3);
+const eIO = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+const bOut = p => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); };
+function rnd(i) { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+// fall from -dist, land at t0+dur, then small bounce. returns y offset (<=0 mostly)
+function drop(t, t0, dur, dist) {
+  if (t < t0) return -dist;
+  const p = (t - t0) / dur;
+  if (p < 1) return -dist * (1 - p * p);
+  const tau = t - t0 - dur; return -Math.abs(Math.sin(tau * 14)) * 16 * Math.exp(-tau * 7);
+}
+const sentenceOf = t => { let k = -1; for (let i = 0; i < S.length; i++) if (t >= S[i]) k = i; return k; };
+
+// ---------- world layout (base_gap crop coords 1254x782)
+const X = 630;
+const IMPL = { s: .8, wx: 1.15, bottom: 640 }, ABUT = { s: .8, wx: 1.2, stem: .376 };
+const IMPL_TOP = () => IMPL.bottom - IMG.implant.height * IMPL.s;           // top of the implant head (~321)
+const CROWN = { w: 373, vh: 380, crop: .84 };                                  // size of a real molar crown; bottom flat-cut hides the opening
+const crownBottom = () => IMPL_TOP() + 72;                                    // the crown sits directly on the implant, head hidden
+
+function img(n, cx, bottom, s, o = {}) {
+  const im = IMG[n], w = im.width * s, h = im.height * s;
+  ctx.save(); ctx.globalAlpha = o.alpha ?? 1;
+  ctx.translate(cx, bottom); if (o.rot) ctx.rotate(o.rot);
+  if (o.sx) ctx.scale(o.sx, o.sy ?? o.sx);
+  ctx.drawImage(im, -w / 2, -h, w, h); ctx.restore();
+  return { w, h };
+}
+
+// ---------- camera
+function camAt(t) {
+  const K0 = [
+    [0, 627, 360, 1.0], [S[2] ?? 3, 627, 430, 1.2], [S[3] ?? 5, 627, 340, 1.1], [S[5] ?? 8, 630, 430, 1.5],
+    [S[7] ?? 10, 630, 450, 2.0], [S[9] ?? 14, 630, 470, 1.8], [S[11] ?? 18, 630, 400, 1.5], [S[12] ?? 20, 630, 330, 1.5],
+    [S[14] ?? 23, 627, 300, 1.25], [S[15] ?? 27, 630, 380, 1.6], [S[17] ?? 30, 627, 360, .9], [DUR, 627, 360, .9]];
+  let a = K0[0], b = K0[K0.length - 1];
+  for (let i = 0; i < K0.length - 1; i++) if (t >= K0[i][0]) { a = K0[i]; b = K0[i + 1]; }
+  const p = eIO(clamp((t - a[0]) / Math.max(.01, Math.min(1.2, b[0] - a[0]))));
+  return [a[1] + (b[1] - a[1]) * p, a[2] + (b[2] - a[2]) * p, a[3] + (b[3] - a[3]) * p];
+}
+const shakes = []; // [t, amp]
+function shakeAt(t) { let x = 0, y = 0; for (const [t0, a] of shakes) { const u = t - t0; if (u > 0 && u < .5) { const d = Math.exp(-u * 9); x += Math.sin(u * 90) * a * d; y += Math.cos(u * 77) * a * d; } } return [x, y]; }
+
+// ---------- stickers (screen space, top band)
+let STK = [];
+function stickers() {
+  const s = i => S[i], e = i => S[i] + D[i];
+  STK = [
+    { t0: s(0) + .2, t1: e(0) + .3, text: 'MẤT RĂNG', col: '#3AD0C0', y: 330 },
+    { t0: s(1) + .2, t1: e(1) + .4, text: 'KHOẢNG TRỐNG!', col: '#FF7BA2', y: 330 },
+    { t0: s(2) + .8, t1: e(2) + .4, text: 'TIÊU XƯƠNG!', col: '#FF5A4F', y: 330 },
+    { t0: s(3) + .3, t1: e(3) + .3, text: 'TRỤ IMPLANT', col: '#8FD6FF', y: 330 },
+    { t0: s(5) + .0, t1: e(5) + 1.0, text: 'TITAN', col: '#DDE6F2', y: 330 },
+    { t0: s(6) + .2, t1: e(6) + .2, text: 'LUNG LAY!', col: '#FF5A4F', y: 330 },
+    { t0: s(7) + .5, t1: e(7) + .6, text: 'REN XOẮN', col: '#FFD23F', y: 330 },
+    { t0: s(8) + .2, t1: e(8) + .2, text: 'CHƯA CHẮC!', col: '#FF5A4F', y: 330 },
+    { t0: s(10) + .1, t1: e(10) + .8, text: 'TÍCH HỢP XƯƠNG', col: '#9BE564', y: 330 },
+    { t0: s(11) + .2, t1: e(11) + .2, text: 'CHƯA NHAI ĐƯỢC!', col: '#FF7BA2', y: 330 },
+    { t0: s(12) + .6, t1: e(12) + .6, text: 'TRỤ NỐI', col: '#FFC857', y: 330 },
+    { t0: s(13) + .2, t1: e(13) + .2, text: 'CHỈ LÀ KIM LOẠI', col: '#FF7BA2', y: 330 },
+    { t0: s(14) + 1.2, t1: e(14) + .9, text: 'MÃO SỨ', col: '#FFB347', y: 330 },
+    { t0: s(15) + .2, t1: e(15) + .3, text: 'MẢNG BÁM!', col: '#D58BE6', y: 330 },
+    { t0: s(16) + .8, t1: e(16) + .8, text: 'VỆ SINH + KHÁM ĐỊNH KỲ', col: '#6FE3A8', y: 330 },
+    { t0: s(17) + .1, t1: e(17) + 1.1, text: 'CHÚC MỪNG!', col: '#FFD23F', y: 330 },
+  ];
+}
+
+// ---------- sound events for the mix
+let EV = []; window.EV = EV;
+function buildEV() {
+  stickers(); EV.length = 0;
+  const s = i => S[i];
+  const add = (t, type, g = 1, d = 1) => EV.push({ t, type, g, d });
+  for (const k of STK) add(k.t0, 'pop', .8);
+  add(s(2) + .2, 'down'); add(s(3) - .05, 'rewind'); add(s(3) + .1, 'whoosh');
+  add(s(5) + .15, 'whoosh'); add(s(5) + .3, 'glint');
+  add(s(6) + .3, 'wrong'); add(s(7) + .2, 'screw', 1, 3.0); add(s(8) + .3, 'wrong');
+  add(s(9) + .3, 'grow', .8); add(s(10) + .3, 'ding');
+  add(s(12) + .2, 'screw', 1, 2.7); add(s(12) + 2.95, 'click');
+  add(s(13) + .3, 'wrong');
+  add(s(14) + .1, 'whoosh'); add(s(14) + 2.4, 'glint');
+  add(s(15) + .3, 'wrong'); add(s(16) + .4, 'sparkle'); add(s(16) + 2.2, 'ding');
+  add(s(17) + .1, 'confetti'); add(s(17) + .1, 'tada');
+}
+
+// ---------- scene
+function scene(t) {
+  const s = i => S[i];
+  // jaw: healthy -> severe bone loss (sentence 3) -> back (sentence 4, "rewind")
+  const toRes = eIO(prog(t, s(2) + .5, 2.6)), back = eIO(prog(t, s(3) - .1, 1.1));
+  const wp = toRes * (1 - back);                                   // 0 = healthy, 1 = bone gone
+  img('base_resorbed2', 627, 782, 1);
+  boneFade(wp);
+
+  // ghost of the lost tooth in the gap (sentences 1-2)
+  const ghost = prog(t, s(0) + .3, .8) * (1 - prog(t, s(2) - .2, .6));
+  if (ghost > 0) drawCrown(crownBottom(), ghost * (.2 + .08 * Math.sin(t * 5)));
+
+  // bone-loss arrows (sentence 3)
+  if (t > s(2) + .6 && t < s(3)) {
+    const a = prog(t, s(2) + .6, .4) * (1 - prog(t, s(3) - .4, .3));
+    ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = '#FF5A4F';
+    for (const dx of [-70, 0, 70]) { const y = 420 + Math.sin(t * 6 + dx) * 8; arrow(X + dx, y, 34); }
+    ctx.restore();
+  }
+
+  // new bone fills the socket and hugs the implant: closes in from both walls (sentences 9-10)
+  const grow = eIO(prog(t, s(9) + .3, 4.0));
+  if (grow > 0) {
+    ctx.save(); ctx.beginPath();
+    ctx.rect(420, 300, 210 * grow, 400); ctx.rect(840 - 210 * grow, 300, 210 * grow, 400); ctx.clip();
+    img('base_filled', 627, 782, 1); ctx.restore();
+  }
+
+  // implant: enters above the socket (3), lowers loosely (5), wobbles (6), is screwed in slowly (7), still not firm (8)
+  const tIn = s(3) + .1;
+  if (t >= tIn) {
+    const enter = eOut(prog(t, tIn, .9)), lowT = s(5) + .15;
+    const loose = IMPL.bottom - 70;
+    let y;
+    if (t < lowT) y = IMPL.bottom - 700 + 220 * enter + Math.sin(t * 3) * 5;
+    else y = IMPL.bottom - 480 + 480 * eIO(prog(t, lowT, 1.1)) - 70 * eIO(prog(t, lowT, 1.1));
+    const sc0 = s(7) + .2, sc1 = sc0 + 3.0, p = eIO(prog(t, sc0, sc1 - sc0));
+    if (t >= sc0) y = loose + 70 * p;
+    const wob = (a, b, amp) => { const u = t - a; return u > 0 && u < b ? Math.sin(u * 26) * amp * Math.exp(-u * 1.6) : 0; };
+    const rot = wob(s(6) + .2, 2, .09) + wob(s(8) + .2, 2, .05);
+    const tw = (p > 0 && p < 1) ? 1 - .06 * (1 - Math.cos(p * Math.PI * 16)) / 2 : 1;   // screw twist cue
+    const iw = IMG.implant.width * IMPL.s * IMPL.wx, ih = IMG.implant.height * IMPL.s;
+    ctx.save(); ctx.translate(X, y); ctx.rotate(rot); ctx.translate(-X, -y);
+    ctx.drawImage(IMG.implant, X - iw / 2, y - ih, iw, ih);
+    // thread stripes slide down while it turns
+    if (p > 0 && p < 1) stripes(X - iw / 2, y - ih, iw, ih, p * 14);
+    const gl = prog(t, s(5) + .2, 1.4); if (gl > 0 && gl < 1) glint(X - iw / 2, y - ih, iw, ih, gl, 'implant');
+    ctx.restore();
+    // gold thread rings while the voice says "ren xoắn"
+    if (t > s(7) + .4 && t < s(8)) {
+      const a = prog(t, s(7) + .4, .3) * (1 - prog(t, s(8) - .35, .3));
+      ctx.save(); ctx.strokeStyle = '#FFD23F'; ctx.lineWidth = 5;
+      for (let i = 0; i < 7; i++) { const yy = y - ih * .62 + i * ih * .095, ph = (Math.sin(t * 9 - i * .9) + 1) / 2; ctx.globalAlpha = a * (.3 + .7 * ph);
+        ctx.beginPath(); ctx.ellipse(X, yy, iw * .46, 7, 0, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.restore();
+    }
+    // verdict marks
+    if (t > s(6) + .2 && t < s(7)) mark(X + 110, y - 190, 'x', prog(t, s(6) + .2, .3) * (1 - prog(t, s(7) - .2, .2)));
+    if (t > s(8) + .2 && t < s(9) + .6) mark(X + 110, y - 190, 'x', prog(t, s(8) + .2, .3) * (1 - prog(t, s(9) + .4, .2)));
+    if (t > s(10) + .1 && t < s(11)) mark(X + 120, y - 190, 'ok', prog(t, s(10) + .1, .3) * (1 - prog(t, s(11) - .1, .2)));
+    // little "bone" sparkles on the threads while bone grows in
+    if (grow > 0 && grow < 1) { sparkles(X - 70, 520, grow, 4, 40); sparkles(X + 70, 520, grow, 4, 40); }
+  }
+  if (t > s(11) + .2 && t < s(12)) mark(X + 120, 380, 'x', prog(t, s(11) + .2, .3) * (1 - prog(t, s(12) - .05, .2)));
+  if (t > s(13) + .3 && t < s(14)) mark(X + 130, 330, 'x', prog(t, s(13) + .3, .3) * (1 - prog(t, s(14) - .05, .2)));
+
+  abutment(t);
+
+  // crown (sentence 14): glides down, covers the whole abutment and the implant head, sits directly on the implant
+  if (t >= s(14) + .1) {
+    const c0 = s(14) + .1, c1 = c0 + 2.4, p = eIO(prog(t, c0, c1 - c0)), cb = crownBottom() - 380 * (1 - p);
+    drawCrown(cb, clamp((t - c0) / .35));
+    const gl = clamp((t - c1) / .5); if (gl > 0) gumCollar(cb, gl);
+    const g = prog(t, c1 - .1, 1.0); if (g > 0 && g < 1) sparkles(X, 150, g, 6, 150);
+  }
+
+  // bacteria / plaque (sentences 15-16)
+  if (t > s(15) + .3) {
+    const a = bOut(prog(t, s(15) + .3, .5)), gone = eIO(prog(t, s(16) + .8, .7));
+    const pos = [[500, 330, .26], [760, 322, .24], [575, 352, .18], [700, 358, .2]];
+    pos.forEach(([bx, by, sc], i) => {
+      const w = Math.sin(t * 4 + i * 2) * 5, sz = sc * a * (1 - gone);
+      if (sz > .01) img('bacteria', bx + w, by + Math.cos(t * 5 + i) * 3, sz, { rot: Math.sin(t * 3 + i) * .15 });
+    });
+    if (gone > 0 && gone < 1) sparkles(X, 340, gone, 12, 160);
+  }
+  if (t > s(15) + .3 && t < s(16)) mark(X, 280, 'x', prog(t, s(15) + .5, .3) * (1 - prog(t, s(16) - .05, .2)), 1.3);
+
+}
+// abutment goes INTO the hole on top of the implant: its stem disappears into the head, its shoulder covers the hole
+function abutment(t) {
+  const s = i => S[i], aT0 = s(12) + .2, aT1 = s(12) + 2.9;
+  if (t < aT0 - .5) return;
+  const implTop = IMPL_TOP(), ah = IMG.abutment.height * ABUT.s;
+  const seated = implTop + ah * ABUT.stem, p = eIO(prog(t, aT0, aT1 - aT0));
+  const bottom = seated - 330 * (1 - p), tw = p < 1 ? 1 - .07 * (1 - Math.cos(p * Math.PI * 14)) / 2 : 1;
+  ctx.save(); ctx.globalAlpha = clamp((t - (aT0 - .5)) / .4);
+  ctx.beginPath(); ctx.rect(X - 300, -2000, 600, implTop + 2000); ctx.clip();      // below the head line = inside the implant
+  img('abutment', X, bottom, ABUT.s, { sx: tw * ABUT.wx, sy: 1 }); ctx.restore();
+}
+const bf = document.createElement('canvas'); bf.width = 1254; bf.height = 782; const bctx = bf.getContext('2d');
+// the bone between the molars melts away softly from the top down (wp 0..1)
+function boneFade(wp) {
+  bctx.globalCompositeOperation = 'source-over'; bctx.clearRect(0, 0, 1254, 782); bctx.drawImage(IMG.base_gap, 0, 0);
+  if (wp > 0) {
+    const y0 = 280 + 400 * wp, band = 110;
+    const g = bctx.createLinearGradient(0, y0 - band, 0, y0); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    bctx.globalCompositeOperation = 'destination-out'; bctx.fillStyle = g; bctx.fillRect(0, 0, 1254, y0);
+  }
+  ctx.drawImage(bf, 0, 0);
+}
+function drawCrown(bottom, alpha) {
+  const im = IMG.crown; ctx.save(); ctx.globalAlpha = alpha;
+  ctx.drawImage(im, 0, 0, im.width, im.height * CROWN.crop, X - CROWN.w / 2, bottom - CROWN.vh, CROWN.w, CROWN.vh); ctx.restore();
+}
+function gumCollar(bottom, a) {                 // gum closes around the crown base
+  ctx.save(); ctx.globalAlpha = a; const rx = CROWN.w * .365, ry = 17;
+  ctx.fillStyle = '#FF857D'; ctx.beginPath(); ctx.ellipse(X, bottom + 6, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+function stripes(x, y, w, h, ph) {
+  off.width = Math.ceil(w); off.height = Math.ceil(h); octx.clearRect(0, 0, off.width, off.height);
+  octx.drawImage(IMG.implant, 0, 0, w, h); octx.globalCompositeOperation = 'source-atop';
+  octx.save(); octx.beginPath(); octx.rect(0, h * .2, w, h * .8); octx.clip(); octx.strokeStyle = 'rgba(255,255,255,.55)'; octx.lineWidth = 5;
+  const sp = 22, o = (ph * sp) % sp;
+  for (let yy = -sp + o; yy < h + sp; yy += sp) { octx.beginPath(); octx.moveTo(0, yy + 8); octx.lineTo(w, yy - 8); octx.stroke(); }
+  octx.restore(); octx.globalCompositeOperation = 'source-over'; ctx.drawImage(off, x, y);
+}
+function bounce(tau) { return tau > 0 ? -Math.abs(Math.sin(tau * 14)) * 14 * Math.exp(-tau * 7) : 0; }
+
+function arrow(x, y, sz) { ctx.beginPath(); ctx.moveTo(x - sz * .35, y - sz); ctx.lineTo(x + sz * .35, y - sz); ctx.lineTo(x + sz * .35, y - sz * .2); ctx.lineTo(x + sz * .8, y - sz * .2); ctx.lineTo(x, y + sz * .6); ctx.lineTo(x - sz * .8, y - sz * .2); ctx.lineTo(x - sz * .35, y - sz * .2); ctx.closePath(); ctx.fill(); }
+const off = document.createElement('canvas'); const octx = off.getContext('2d');
+function glint(x, y, w, h, p, name) {
+  off.width = Math.ceil(w); off.height = Math.ceil(h); octx.clearRect(0, 0, off.width, off.height);
+  octx.drawImage(IMG[name], 0, 0, w, h); octx.globalCompositeOperation = 'source-atop';
+  const g = octx.createLinearGradient(0, h * (p * 1.6 - .5), w, h * (p * 1.6 - .5) + h * .35); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  octx.fillStyle = g; octx.fillRect(0, 0, w, h); octx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(off, x, y);
+}
+function dust(t, t0, x, y, n) {
+  const u = t - t0; if (u < 0 || u > .7) return; ctx.save();
+  for (let i = 0; i < n; i++) { const a = rnd(i + t0 * 7) * Math.PI - Math.PI, sp = 60 + rnd(i * 3 + 1) * 90, r = 8 + rnd(i + 9) * 10;
+    ctx.globalAlpha = (1 - u / .7) * .7; ctx.fillStyle = '#FFF3D6';
+    ctx.beginPath(); ctx.arc(x + Math.cos(a) * sp * u, y + Math.sin(a) * sp * u * .6, r * (1 - u * .5), 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+function sparkles(x, y, p, n, R) {
+  ctx.save(); for (let i = 0; i < n; i++) { const a = rnd(i) * 6.28, r = R * (.4 + rnd(i + 5) * .8) * eOut(p), sz = 16 * Math.sin(p * Math.PI) * (.6 + rnd(i + 2) * .6);
+    const sx = x + Math.cos(a) * r, sy = y + Math.sin(a) * r; ctx.fillStyle = '#FFFFFF'; ctx.globalAlpha = Math.sin(p * Math.PI);
+    ctx.beginPath(); ctx.moveTo(sx, sy - sz); ctx.quadraticCurveTo(sx, sy, sx + sz, sy); ctx.quadraticCurveTo(sx, sy, sx, sy + sz); ctx.quadraticCurveTo(sx, sy, sx - sz, sy); ctx.quadraticCurveTo(sx, sy, sx, sy - sz); ctx.fill(); }
+  ctx.restore();
+}
+function mark(x, y, kind, a, sc = 1) {
+  if (a <= 0) return; const r = 38 * sc * bOut(clamp(a)); ctx.save(); ctx.globalAlpha = clamp(a * 1.4);
+  ctx.fillStyle = kind === 'x' ? '#FF4B4B' : '#3FCB6B'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 9 * sc; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath();
+  if (kind === 'x') { ctx.moveTo(x - r * .4, y - r * .4); ctx.lineTo(x + r * .4, y + r * .4); ctx.moveTo(x + r * .4, y - r * .4); ctx.lineTo(x - r * .4, y + r * .4); }
+  else { ctx.moveTo(x - r * .42, y); ctx.lineTo(x - r * .1, y + r * .35); ctx.lineTo(x + r * .45, y - r * .32); }
+  ctx.stroke(); ctx.restore();
+}
+function confetti(u) {
+  const cols = ['#FFD23F', '#FF5A8A', '#3AD0C0', '#7B6CFF', '#FFFFFF', '#FF9B3F']; ctx.save();
+  for (let i = 0; i < 90; i++) { const x = 627 + (rnd(i) - .5) * 1100, v = 140 + rnd(i + 3) * 260, y0 = -250 - rnd(i + 8) * 300, y = y0 + v * u + 140 * u * u;
+    ctx.globalAlpha = clamp(1 - (u - 3) / 1.5); ctx.fillStyle = cols[i % 6]; ctx.save(); ctx.translate(x + Math.sin(u * 3 + i) * 30, y); ctx.rotate(u * (3 + rnd(i) * 5) + i); ctx.fillRect(-7, -4, 14, 8); ctx.restore(); }
+  ctx.restore();
+}
+
+// ---------- screen-space overlays
+const TX = [];
+function sticker(k, t) {
+  const p = bOut(prog(t, k.t0, .35)), out = 1 - prog(t, k.t1, .25); if (p <= 0 || out <= 0) return;
+  ctx.save(); ctx.translate(W / 2, k.y); ctx.rotate(-0.05); ctx.scale(p * (.95 + .05 * out), p * (.95 + .05 * out)); ctx.globalAlpha = out;
+  let fs = 86; ctx.font = `900 ${fs}px ${FONT}`; while (ctx.measureText(k.text).width > 940 && fs > 40) { fs -= 4; ctx.font = `900 ${fs}px ${FONT}`; }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(10,40,100,.85)'; ctx.lineWidth = 18; ctx.strokeText(k.text, 0, 6);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 12; ctx.strokeText(k.text, 0, 0);
+  ctx.fillStyle = k.col; ctx.fillText(k.text, 0, 0); ctx.restore();
+  TX.push({ id: 'st:' + k.text, text: k.text, x0: 60, y0: k.y - 60, x1: W - 60, y1: k.y + 60 });
+}
+function caption(t) {
+  const i = sentenceOf(t); if (i < 0) return; const text = L[i].text, end = S[i] + D[i] + .35; if (t > end + .25) return;
+  const words = text.split(' '); const frac = clamp((t - S[i]) / D[i]); const cum = []; let tot = 0; for (const w of words) { tot += w.length + 1.5; cum.push(tot); }
+  let cur = cum.findIndex(c => c / tot >= frac); if (cur < 0) cur = words.length - 1;
+  const fs = 58; ctx.font = `800 ${fs}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const lines = []; let line = [];
+  for (const w of words) { const test = [...line, w].join(' '); if (ctx.measureText(test).width > 920 && line.length) { lines.push(line); line = [w]; } else line.push(w); }
+  lines.push(line);
+  const lh = 78, y0 = 1640 - (lines.length - 1) * lh / 2; let wi = 0; const a = clamp((t - S[i]) / .15) * (1 - prog(t, end, .25));
+  ctx.globalAlpha = a; let minx = 9999, maxx = 0;
+  lines.forEach((ln, li) => { const lw = ctx.measureText(ln.join(' ')).width; let x = (W - lw) / 2, y = y0 + li * lh; minx = Math.min(minx, x); maxx = Math.max(maxx, x + lw);
+    for (const w of ln) { const ww = ctx.measureText(w + ' ').width;
+      ctx.strokeStyle = 'rgba(8,30,80,.9)'; ctx.lineWidth = 14; ctx.strokeText(w, x, y);
+      ctx.fillStyle = wi === cur ? '#FFE14D' : '#FFFFFF'; ctx.fillText(w, x, y); x += ww; wi++; } });
+  ctx.globalAlpha = 1; TX.push({ id: 'cap' + i, text, x0: minx, y0: y0 - 40, x1: maxx, y1: y0 + (lines.length - 1) * lh + 40 });
+}
+function clock(t) { // "vài tháng" timer while bone grows
+  const a = prog(t, S[10] + .3, .3) * (1 - prog(t, S[11] - .1, .3)); if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(920, 520); const r = 62 * bOut(a);
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#0B3A8C'; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.lineCap = 'round'; ctx.lineWidth = 8; const u = t - S[10]; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.sin(u * 4) * r * .6, -Math.cos(u * 4) * r * .6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.sin(u * .5) * r * .4, -Math.cos(u * .5) * r * .4); ctx.stroke(); ctx.restore();
+}
+function disclaimer(t) {
+  const i = 18, a = prog(t, S[i] + .6, .4); if (a <= 0) return; ctx.save(); ctx.globalAlpha = a;
+  const txt = 'Nội dung tham khảo · hỏi bác sĩ nha khoa'; ctx.font = `700 36px ${FONT}`; const w = ctx.measureText(txt).width + 70;
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; rr(W / 2 - w / 2, 1790, w, 76, 38); ctx.fill(); ctx.fillStyle = '#0B3A8C'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, W / 2, 1829);
+  ctx.restore(); TX.push({ id: 'disc', text: txt, x0: W / 2 - w / 2, y0: 1790, x1: W / 2 + w / 2, y1: 1866 });
+}
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+
+function bg(t) {
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#B4DFFF'); g.addColorStop(.55, '#5BA6F0'); g.addColorStop(1, '#2A74DB');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.globalAlpha = .08; ctx.fillStyle = '#fff';
+  for (let i = 0; i < 10; i++) { const x = (rnd(i) * 1.2 - .1) * W, y = ((rnd(i + 4) * 1.4 + t * .012 * (1 + i % 3)) % 1.2 - .1) * H, r = 40 + rnd(i + 9) * 90; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+// ---------- polished plates (AI-drawn, same framing): implant open -> abutment seated -> crown on. Screen space.
+const PK = 1080 / 1122, PTOP = 202, LA = [428, 501], LC = [300, 139];
+const pf = document.createElement('canvas'); pf.width = 1122; pf.height = 1402; const pctx = pf.getContext('2d');
+function plateDraw(name, a) {
+  if (a <= 0) return;
+  pctx.globalCompositeOperation = 'source-over'; pctx.clearRect(0, 0, 1122, 1402); pctx.drawImage(IMG[name], 0, 0);
+  const g = pctx.createLinearGradient(0, 0, 0, 220); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  pctx.globalCompositeOperation = 'destination-out'; pctx.fillStyle = g; pctx.fillRect(0, 0, 1122, 220);
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(0, PTOP); ctx.scale(PK, PK); ctx.drawImage(pf, 0, 0); ctx.restore();
+}
+function inPlate(fn) { ctx.save(); ctx.translate(0, PTOP); ctx.scale(PK, PK); fn(); ctx.restore(); }
+function layerDraw(name, pos, dy, alpha, sx = 1) {
+  const im = IMG[name]; inPlate(() => { ctx.globalAlpha = alpha; ctx.translate(pos[0] + im.width / 2, pos[1] + dy); ctx.scale(sx, 1); ctx.drawImage(im, -im.width / 2, 0); });
+}
+// abutment with its own stem (hidden in the source image): the stem is clipped at the implant's top rim so it sinks into the hole
+const HEAD_Y = 712;
+function abutDraw(dy, alpha, sx) {
+  const im = IMG.layer_abut; inPlate(() => {
+    ctx.save(); ctx.beginPath(); ctx.rect(0, -2000, 1122, 2000 + HEAD_Y); ctx.clip();
+    ctx.globalAlpha = alpha; ctx.translate(LA[0] + im.width / 2, LA[1] + dy); ctx.scale(sx, 1);
+    const g = ctx.createLinearGradient(-62, 0, 62, 0); g.addColorStop(0, '#C9A66B'); g.addColorStop(.35, '#EBD29C'); g.addColorStop(1, '#A98650');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-64, im.height - 14); ctx.lineTo(64, im.height - 14); ctx.lineTo(56, im.height + 110); ctx.lineTo(-56, im.height + 110); ctx.closePath(); ctx.fill();
+    ctx.drawImage(im, -im.width / 2, 0); ctx.restore(); });
+}
+function plates(t) {
+  const s = i => S[i], aT0 = s(12) + .2, aT1 = s(12) + 2.9, cT0 = s(14) + .1, cT1 = cT0 + 2.4;
+  const open = eIO(prog(t, s(12) - .4, .6)); if (open <= 0) return;
+  plateDraw('plate_open', open);
+  // abutment turns down into the hole
+  if (t < aT1 + .6) { const p = eIO(prog(t, aT0, aT1 - aT0)), tw = p < 1 ? 1 - .06 * (1 - Math.cos(p * Math.PI * 14)) / 2 : 1;
+    abutDraw(-420 * (1 - p), clamp((t - (aT0 - .5)) / .4), tw); }
+  plateDraw('plate_abut', eIO(prog(t, aT1, .5)));
+  if (t > s(13) + .3 && t < s(14)) inPlate(() => mark(770, 560, 'x', prog(t, s(13) + .3, .3) * (1 - prog(t, s(14) - .05, .2)), 1.6));
+  // crown glides down over the abutment
+  if (t >= cT0) { const p = eIO(prog(t, cT0, cT1 - cT0)); layerDraw('layer_crown', LC, -620 * (1 - p), clamp((t - cT0) / .35)); }
+  plateDraw('plate_crown', eIO(prog(t, cT1, .5)));
+  const gl = prog(t, cT1 - .1, 1.0); if (gl > 0 && gl < 1) inPlate(() => sparkles(560, 330, gl, 7, 260));
+  // plaque (15-16) on the polished plate
+  if (t > s(15) + .3) {
+    const a = bOut(prog(t, s(15) + .3, .5)), gone = eIO(prog(t, s(16) + .8, .7));
+    const pos = [[225, 640, .5], [905, 630, .46], [300, 730, .34], [850, 735, .4]];
+    inPlate(() => { pos.forEach(([bx, by, sc], i) => { const sz = sc * a * (1 - gone); if (sz > .01) img('bacteria', bx + Math.sin(t * 4 + i * 2) * 6, by + Math.cos(t * 5 + i) * 4, sz, { rot: Math.sin(t * 3 + i) * .15 }); });
+      if (t > s(15) + .5 && t < s(16)) mark(560, 850, 'x', prog(t, s(15) + .5, .3) * (1 - prog(t, s(16) - .05, .2)), 1.7);
+      if (gone > 0 && gone < 1) sparkles(560, 700, gone, 12, 380); });
+  }
+  if (t > s(17) + .1) confetti(t - s(17) - .1);
+}
+window.render = function (t) {
+  if (!window.READY) return; TX.length = 0;
+  bg(t); const [cx, cy, z] = camAt(t), [sx, sy] = shakeAt(t);
+  ctx.save(); ctx.translate(W / 2 + sx, 930 + sy); ctx.scale(K * z, K * z); ctx.translate(-cx, -cy);
+  // drop shadow-ish soft glow under the jaw
+  scene(t); ctx.restore();
+  plates(t);
+  for (const k of STK) sticker(k, t);
+  clock(t); caption(t); disclaimer(t);
+};
+window.TEXTS = t => { const keep = TX.slice(); return keep; };
+</script>

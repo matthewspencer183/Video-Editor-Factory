@@ -1,0 +1,33 @@
+{
+ "id": "affiliate-review",
+ "name": "Affiliate: review sản phẩm 45-60s",
+ "kind": "affiliate",
+ "origin": "Công thức cấu trúc do tác giả viết (không trích nguồn ngoài)",
+ "beats": [
+  {
+   "t": "0-3s",
+   "name": "Hook kết quả",
+   "note": "Kết quả/đánh đổi lớn nhất của sản phẩm."
+  },
+  {
+   "t": "3-15s",
+   "name": "Bối cảnh dùng",
+   "note": "Ai nên dùng, dùng khi nào."
+  },
+  {
+   "t": "15-40s",
+   "name": "Bằng chứng",
+   "note": "Cảnh dùng thật, số liệu, trước/sau."
+  },
+  {
+   "t": "40-55s",
+   "name": "Lưu ý trung thực",
+   "note": "Một nhược điểm thật để tăng độ tin."
+  },
+  {
+   "t": "55-60s",
+   "name": "CTA + link",
+   "note": "Hướng dẫn nhận ưu đãi."
+  }
+ ]
+}
